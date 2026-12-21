@@ -47,6 +47,9 @@ class ScheduleService:
     def refresh(self, force: bool = False) -> None:
         """Fetch stale current/future weeks. Past weeks are never fetched again."""
         with self._lock:
+            if not self._settings.sync_enabled:
+                log.info("intranet sync is disabled (SYNC_ENABLED=false), serving stored events")
+                return
             kurs = self._settings.kurs
             now = self._now()
             fetched = self._db.fetched_at(kurs)

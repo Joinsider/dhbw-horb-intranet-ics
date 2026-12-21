@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -5,7 +6,7 @@ from fastapi.testclient import TestClient
 from icalendar import Calendar
 
 from dhbw_ics.app import create_app
-from dhbw_ics.config import Settings
+from dhbw_ics.config import ConfigError, Settings
 from dhbw_ics.db import Database
 from dhbw_ics.intranet import LoginFailed
 from dhbw_ics.service import ScheduleService
@@ -187,3 +188,63 @@ def test_exams_get_a_prefix(tmp_path):
 
     events = Calendar.from_ical(http.get("/calendar.ics?api_key=secret").content).walk("VEVENT")
     assert sorted(str(e["SUMMARY"]) for e in events)[0] == "Klausur: Consulting+tech.Vert"
+
+
+def test_disabled_sync_serves_stored_events_without_intranet_access(tmp_path):
+    client = FakeClient({KW40: load_page("kw40")})
+    settings, service, clock = make(tmp_path, client)
+    http = TestClient(create_app(settings, service))
+    http.get("/calendar.ics?api_key=secret")
+    assert client.fetches == [KW40]
+
+    # Same database, restarted with SYNC_ENABLED=false.
+    paused = replace(settings, sync_enabled=False)
+    service = ScheduleService(
+        paused, Database(paused.db_path), client, now=lambda: clock.now, today=lambda: clock.today
+    )
+    http = TestClient(create_app(paused, service))
+
+    clock.now += 7200  # cache expired, and cache=false must not help either
+    for query in ("", "&cache=false"):
+        response = http.get(f"/calendar.ics?api_key=secret{query}")
+        assert response.status_code == 200
+        assert response.headers["x-sync-paused"] == "true"
+        assert response.headers["x-refresh-failed"] == "false"
+        assert len(Calendar.from_ical(response.content).walk("VEVENT")) == 9
+    assert client.fetches == [KW40]
+    assert client.logins == 0
+
+
+def test_sync_is_enabled_by_default(tmp_path):
+    client = FakeClient({KW40: load_page("kw40")})
+    settings, service, _ = make(tmp_path, client)
+    http = TestClient(create_app(settings, service))
+
+    response = http.get("/calendar.ics?api_key=secret")
+
+    assert response.headers["x-sync-paused"] == "false"
+
+
+@pytest.mark.parametrize(
+    "raw, expected", [(None, True), ("", True), ("true", True), ("False", False), ("0", False), ("off", False)]
+)
+def test_sync_enabled_from_env(monkeypatch, raw, expected):
+    monkeypatch.setenv("API_KEY", "k")
+    monkeypatch.setenv("INTRANET_USER", "u")
+    monkeypatch.setenv("INTRANET_PASSWORD", "p")
+    if raw is None:
+        monkeypatch.delenv("SYNC_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("SYNC_ENABLED", raw)
+
+    assert Settings.from_env().sync_enabled is expected
+
+
+def test_sync_enabled_rejects_garbage(monkeypatch):
+    monkeypatch.setenv("API_KEY", "k")
+    monkeypatch.setenv("INTRANET_USER", "u")
+    monkeypatch.setenv("INTRANET_PASSWORD", "p")
+    monkeypatch.setenv("SYNC_ENABLED", "maybe")
+
+    with pytest.raises(ConfigError):
+        Settings.from_env()

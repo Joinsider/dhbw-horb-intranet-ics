@@ -37,6 +37,7 @@ http://<host>:8000/calendar.ics?api_key=<API_KEY>
 | `MIN_FETCH_INTERVAL_SECONDS` | `300` | Mindestpause zwischen zwei Intranet-Abrufen |
 | `REQUEST_DELAY_SECONDS` | `2` | Pause zwischen einzelnen Requests |
 | `DB_PATH` | `/data/schedule.db` | SQLite-Datei (Volume `/data`) |
+| `SYNC_ENABLED` | `true` | `false` stoppt alle Intranet-Abrufe, der Kalender wird aus der Datenbank geliefert |
 | `FILTERS_FILE` | `/data/filters.toml` | Filterregeln, optional |
 
 Die `*_FILE`-Varianten lesen den Wert aus einer Datei, z. B. einem Docker Secret.
@@ -64,6 +65,14 @@ title_contains = "Funknetze"
 - Änderungen an der Datei gelten ab dem nächsten Abruf, ohne Neustart. Ist die Datei beim Start fehlerhaft, startet der Container nicht; wird sie im Betrieb fehlerhaft, bleiben die letzten gültigen Regeln aktiv (Fehler im Log).
 - `http://<host>:8000/titles?api_key=<API_KEY>` listet alle gespeicherten Titel mit Art, Anzahl und wie viele davon gefiltert werden.
 - Gefiltert wird nur bei der Auslieferung, die Datenbank bleibt vollständig. Der Header `X-Filtered-Events` nennt die Zahl der ausgeblendeten Termine.
+
+## Abruf pausieren
+
+Bei Wartungsarbeiten am Intranet lässt sich der Abruf mit `SYNC_ENABLED=false` abschalten (in der `.env` bzw. in den Umgebungsvariablen des Compose-Services). Der Kalender wird weiter mit dem gespeicherten Stand ausgeliefert, es gibt keine Requests und keine Login-Versuche. Zum Fortsetzen `SYNC_ENABLED=true` setzen (oder die Variable entfernen).
+
+- Die Änderung wirkt nach einem Neustart des Containers (`docker compose up -d`, unter Dokploy Redeploy). Die Datenbank im Volume bleibt dabei erhalten.
+- Auch `&cache=false` ruft in der Pause nichts ab. Die Antwort trägt den Header `X-Sync-Paused: true`.
+- Nach dem Fortsetzen werden abgelaufene Wochen beim nächsten Kalender-Abruf nachgeholt.
 
 ## Verhalten
 

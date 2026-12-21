@@ -36,6 +36,18 @@ def _int(name: str, default: int, minimum: int = 0) -> int:
     return value
 
 
+def _bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = raw.strip().lower()
+    if value in {"true", "1", "yes", "on"}:
+        return True
+    if value in {"false", "0", "no", "off"}:
+        return False
+    raise ConfigError(f"{name} must be true or false, got {raw!r}")
+
+
 def normalize_kurs(value: str) -> str:
     """Accept both the intranet ID (HOR-TINF2024) and the label (INF2024)."""
     value = value.strip().upper()
@@ -56,6 +68,7 @@ class Settings:
     request_delay: float = 2.0
     login_retries: int = 2
     login_cooldown: int = 6 * 3600
+    sync_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -70,4 +83,5 @@ class Settings:
             cache_ttl=_int("CACHE_TTL_SECONDS", 3600),
             min_fetch_interval=_int("MIN_FETCH_INTERVAL_SECONDS", 300),
             request_delay=float(_int("REQUEST_DELAY_SECONDS", 2)),
+            sync_enabled=_bool("SYNC_ENABLED", True),
         )

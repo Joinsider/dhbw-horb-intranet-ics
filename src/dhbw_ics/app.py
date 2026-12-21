@@ -82,6 +82,7 @@ def create_app(
             headers={
                 "Cache-Control": "no-store",
                 "X-Refresh-Failed": "true" if stale else "false",
+                "X-Sync-Paused": "false" if settings.sync_enabled else "true",
                 "X-Filtered-Events": str(len(events) - len(shown)),
             },
         )
